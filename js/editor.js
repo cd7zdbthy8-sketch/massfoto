@@ -1,5 +1,5 @@
 import { drawPhoto, YELLOW } from './render.js';
-import { DEFAULTS, COLOR_NAMES, loadColors, saveColors } from './colors.js';
+import { DEFAULT, REFERENCE, PALETTE, loadColor, saveColor } from './colors.js';
 import { isSimplePolygon } from './geometry.js';
 import { parseNumber, referenceProblem, inputProblem, orderCorners } from './measure.js';
 import { createHistory, addAnnotation, updateAnnotation, removeAnnotation, setReference } from './model.js';
@@ -15,6 +15,22 @@ export function hitTest(photo, point, radius) {
   });
   if (photo.reference) check('ref', photo.reference.points);
   photo.annotations.forEach(a => check(a.id, a.points));
+  return best;
+}
+
+// Linie (nicht nur Endpunkt) unter dem Finger; die Referenz hat die ID 'ref'.
+export function lineAt(photo, point, radius) {
+  let best = null, bestDistance = radius;
+  const check = (id, points, closed) => points.forEach((a, i) => {
+    if (i === points.length - 1 && !closed) return;
+    const b = points[(i + 1) % points.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
+    if (d <= bestDistance) { bestDistance = d; best = id; }
+  });
+  if (photo.reference) check('ref', photo.reference.points, photo.reference.type === 'rect');
+  photo.annotations.forEach(a => check(a.id, a.points, a.type === 'area'));
   return best;
 }
 
@@ -61,13 +77,14 @@ const REF_POINTS = { 'ref-rect': 4, 'ref-line': 2 };
 export async function openEditor(container, project, photoId, savePhoto, onBack) {
   const original = project.photos.find(p => p.id === photoId);
   const history = createHistory(original);
-  let photo = original, tool = 'length', draft = null, drag = null, boxes = [];
+  let photo = original, tool = 'length', draft = null, drag = null, boxes = [], selected = null;
 
   const image = await createImageBitmap(await getImage(original.imageId));
   const canvas = el('canvas', {}), loupe = el('canvas', { class: 'loupe', width: 260, height: 260, hidden: true });
   const help = el('p', { class: 'help', role: 'status' });
   const stage = el('div', { class: 'stage' }, canvas, loupe);
   const undo = button('Rückgängig', () => {
+    selected = null;
     if (draft) draft = undoDraft(draft);
     else { history.undo(); photo = history.state; save(); }
     paint();
@@ -79,7 +96,7 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     return b;
   }));
   container.replaceChildren(el('section', { class: 'editor' },
-    el('header', {}, button('Zurück', onBack), button('Farben', chooseColors), undo), help, stage, el('div', { class: 'finish' }, finish), toolbar));
+    el('header', {}, button('Zurück', onBack), button('Farbe', chooseColor), undo), help, stage, el('div', { class: 'finish' }, finish), toolbar));
 
   let scale = 1, unit = 1, view = { zoom: 1, pan: { x: 0, y: 0 } };
   const fitted = () => {
@@ -104,9 +121,10 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
   }
 
   function paint() {
-    boxes = drawPhoto(canvas.getContext('2d'), image, photo, scale, { unit, draft, handles: true });
+    boxes = drawPhoto(canvas.getContext('2d'), image, photo, scale, { unit, draft, handles: true, selected });
     const t = TOOLS.find(x => x.id === tool) ?? { help: tool === 'ref-rect' ? 'Vier Ecken im Uhrzeigersinn antippen' : 'Anfang und Ende der bekannten Strecke' };
-    help.textContent = draft ? `${t.help} (${draft.points.length} gesetzt)` : t.help;
+    help.textContent = draft ? `${t.help} (${draft.points.length} gesetzt)`
+      : selected ? 'Linie ausgewählt. „Farbe“ ändert nur diese. Daneben tippen hebt die Auswahl auf.' : t.help;
     undo.disabled = !history.canUndo && !draft;
     finish.hidden = !(draft?.tool === 'area' && draft.points.length >= 3);
     for (const b of toolbar.children) b.setAttribute('aria-pressed', String(tool.startsWith(b.dataset.tool)));
@@ -118,6 +136,7 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
 
   async function choose(id) {
     draft = null;
+    selected = null;
     if (id !== 'ref') { tool = id; paint(); return; }
     const { action } = await sheet({
       title: 'Referenz',
@@ -131,23 +150,28 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     else if (action !== 'cancel') { tool = action; paint(); }
   }
 
-  async function chooseColors() {
-    const colors = loadColors();
-    const { action, values } = await sheet({
-      title: 'Linienfarben',
-      hint: 'Gilt für alle Fotos und das PDF auf diesem Handy.',
-      fields: Object.entries(COLOR_NAMES).map(([name, label]) => ({ name, label, type: 'color', value: colors[name] })),
-      actions: [{ text: 'Übernehmen', value: 'ok', cls: 'primary' }, { text: 'Standardfarben', value: 'reset' }, { text: 'Abbrechen', value: 'cancel' }] });
+  async function chooseColor() {
+    const target = selected === 'ref' ? photo.reference : photo.annotations.find(a => a.id === selected);
+    const isRef = target && selected === 'ref';
+    const current = target ? target.color ?? (isRef ? REFERENCE : DEFAULT) : loadColor();
+    const { action } = await sheet({
+      title: target ? 'Farbe der ausgewählten Linie' : 'Farbe für neue Linien',
+      hint: isRef ? 'Gilt nur für die Referenz.' : target ? 'Neue Linien bekommen dieselbe Farbe.'
+        : 'Vorhandene Linien bleiben, wie sie sind. Zum Ändern zuerst die Linie antippen.',
+      actions: [...PALETTE.map(c => ({ text: c.name, value: c.value, color: c.value, cls: c.value === current ? 'swatch current' : 'swatch' })),
+        { text: 'Abbrechen', value: 'cancel' }] });
     if (action === 'cancel') return;
-    if (!saveColors(action === 'reset' ? DEFAULTS : values)) toast('Die Farben konnten nicht gespeichert werden.');
-    paint();
+    if (isRef) return commit(setReference(photo, { ...photo.reference, color: action }));
+    if (!saveColor(action)) toast('Die Farbe konnte nicht gespeichert werden.');
+    if (target) commit(updateAnnotation(photo, selected, { color: action }));
+    else paint();
   }
 
   async function complete() {
     const { tool: kind, points } = draft;
     draft = null;
     if (kind.startsWith('ref')) { paint(); return askReference(kind, points); }
-    commit(addAnnotation(photo, { type: kind, points }));
+    commit(addAnnotation(photo, { type: kind, points, color: loadColor() }));
     if (kind === 'area' && !isSimplePolygon(points)) toast('Die Ecken kreuzen sich. Bitte der Reihe nach rundherum antippen.');
     await edit(photo.annotations.at(-1).id, true);
   }
@@ -189,6 +213,7 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
       actions: [{ text: 'Übernehmen', value: 'ok', cls: 'primary' }, { text: 'Löschen', value: 'delete', cls: 'danger' }, { text: 'Abbrechen', value: 'cancel' }],
       check: (v, act) => act === 'ok' ? inputProblem(a.type, v) : null });
     if (action === 'delete' || (a.type === 'note' && !(action === 'ok' ? values.text : a.text).trim() && (isNew || action === 'ok'))) {
+      selected = null;
       if (isNew) { history.undo(); photo = history.state; save(); paint(); }
       else commit(removeAnnotation(photo, id));
     } else if (action === 'ok') {
@@ -253,7 +278,11 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
       gesture = true;
       pinch = { ...view, ...between() };
     }
-    if (gesture || !e.isPrimary || e.target !== canvas) return;
+    if (gesture || !e.isPrimary) return;
+    if (e.target !== canvas) {
+      if (selected) { selected = null; paint(); }
+      return;
+    }
     const p = toImage(e), start = { x: e.clientX, y: e.clientY };
     if (!draft) {
       const hit = hitTest(photo, p, imagePixels(22));
@@ -261,6 +290,9 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
       const x = (e.clientX - r.left) * unit, y = (e.clientY - r.top) * unit;
       const box = boxes.findLast(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
       if (hit || box) { drag = { hit, label: box?.annotationId, base: photo, start, moved: false }; return; }
+      // Antippen wählt eine Linie aus oder hebt die Auswahl auf; erst Ziehen setzt dann einen Punkt.
+      const line = lineAt(photo, p, imagePixels(14));
+      if (line || selected) { drag = { pending: true, select: line === selected ? null : line, start }; return; }
     }
     const kind = draft?.tool ?? tool;
     draft = { tool: kind, points: [...(draft?.points ?? []), p] };
@@ -279,6 +311,12 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     }
     if (!drag || !e.isPrimary) return;
     const p = toImage(e);
+    if (drag.pending) {
+      if (Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) < 6) return;
+      selected = null;
+      draft = { tool, points: [p] };
+      drag = { placing: true, start: drag.start };
+    }
     if (drag.placing) draft.points[draft.points.length - 1] = p;
     else {
       if (!drag.hit) return;
@@ -294,7 +332,8 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     if (!drag || !e.isPrimary || gesture) return;
     const d = drag;
     drag = null; loupe.hidden = true;
-    if (d.placing) {
+    if (d.pending) { selected = d.select; paint(); }
+    else if (d.placing) {
       const last = draft.points.length - 1;
       draft.points[last] = snapPoint(photo, draft.points[last], imagePixels(14));
       if (draft.points.length >= need(draft.tool)) complete(); else paint();
@@ -304,10 +343,11 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     } else {
       const hitType = photo.annotations.find(a => a.id === d.hit?.annotationId)?.type;
       const action = tapAction({ label: d.label, hit: d.hit, hitType });
-      if (action === 'edit-label') edit(d.label);
-      else if (action === 'edit-point') edit(d.hit.annotationId);
+      if (action === 'edit-label') { selected = d.label; paint(); edit(d.label); }
+      else if (action === 'edit-point') { selected = d.hit.annotationId; paint(); edit(d.hit.annotationId); }
       else if (action === 'start') {
         const point = snapPoint(photo, toImage(e), imagePixels(22));
+        selected = null;
         draft = { tool, points: [point] };
         if (need(tool) <= 1) complete(); else paint();
       }

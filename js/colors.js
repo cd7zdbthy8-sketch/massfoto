@@ -1,20 +1,23 @@
-// Linienfarben, je Gerät im Browser gespeichert.
-export const DEFAULTS = { length: '#f2c200', area: '#f2c200', angle: '#f2c200', ref: '#35b6ff' };
-export const COLOR_NAMES = { length: 'Länge', area: 'Fläche', angle: 'Winkel', ref: 'Referenz' };
-const KEY = 'massfoto-colors';
-const HEX = /^#[0-9a-f]{6}$/i;
+// Linienfarben. Jede Linie merkt sich ihre Farbe; hier steht die Farbe für neue Linien.
+export const DEFAULT = '#f2c200';
+export const REFERENCE = '#35b6ff';
+export const PALETTE = [
+  { name: 'Orange', value: DEFAULT }, { name: 'Rot', value: '#e02424' }, { name: 'Grün', value: '#1e9e3a' },
+  { name: 'Blau', value: '#1565c0' }, { name: 'Lila', value: '#8a2be2' }, { name: 'Schwarz', value: '#000000' },
+  { name: 'Weiß', value: '#ffffff' },
+];
+const KEY = 'massfoto-color';
+export const isColor = value => /^#[0-9a-f]{6}$/i.test(value);
 
-export function loadColors(storage) {
-  const colors = { ...DEFAULTS };
+export function loadColor(storage) {
   try {
-    const stored = JSON.parse((storage ?? localStorage).getItem(KEY));
-    for (const key in DEFAULTS) if (HEX.test(stored?.[key])) colors[key] = stored[key].toLowerCase();
-  } catch {}
-  return colors;
+    const stored = (storage ?? localStorage).getItem(KEY);
+    return isColor(stored) ? stored : DEFAULT;
+  } catch { return DEFAULT; }
 }
 
-export function saveColors(colors, storage) {
-  try { (storage ?? localStorage).setItem(KEY, JSON.stringify(colors)); return true; }
+export function saveColor(color, storage) {
+  try { (storage ?? localStorage).setItem(KEY, color); return true; }
   catch { return false; }
 }
 
