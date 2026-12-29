@@ -1,6 +1,6 @@
 // Erst Zwischenspeicher (startet auch bei schlechtem Empfang sofort).
 // Bei jeder Änderung an der App CACHE hochzählen, neue Dateien in FILES ergänzen.
-const CACHE = 'massfoto-v4';
+const CACHE = 'massfoto-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   ...['main', 'ui', 'model', 'store', 'camera', 'editor', 'render', 'measure', 'geometry', 'pdf', 'report', 'backup', 'colors'].map(n => `js/${n}.js`)];
 
