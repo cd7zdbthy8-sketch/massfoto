@@ -1,4 +1,5 @@
 import { drawPhoto, YELLOW } from './render.js';
+import { DEFAULTS, COLOR_NAMES, loadColors, saveColors } from './colors.js';
 import { isSimplePolygon } from './geometry.js';
 import { parseNumber, referenceProblem, inputProblem, orderCorners } from './measure.js';
 import { createHistory, addAnnotation, updateAnnotation, removeAnnotation, setReference } from './model.js';
@@ -78,7 +79,7 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
     return b;
   }));
   container.replaceChildren(el('section', { class: 'editor' },
-    el('header', {}, button('Zurück', onBack), undo), help, stage, el('div', { class: 'finish' }, finish), toolbar));
+    el('header', {}, button('Zurück', onBack), button('Farben', chooseColors), undo), help, stage, el('div', { class: 'finish' }, finish), toolbar));
 
   let scale = 1, unit = 1, view = { zoom: 1, pan: { x: 0, y: 0 } };
   const fitted = () => {
@@ -128,6 +129,18 @@ export async function openEditor(container, project, photoId, savePhoto, onBack)
         { text: 'Abbrechen', value: 'cancel' }] });
     if (action === 'remove') commit(setReference(photo, null));
     else if (action !== 'cancel') { tool = action; paint(); }
+  }
+
+  async function chooseColors() {
+    const colors = loadColors();
+    const { action, values } = await sheet({
+      title: 'Linienfarben',
+      hint: 'Gilt für alle Fotos und das PDF auf diesem Handy.',
+      fields: Object.entries(COLOR_NAMES).map(([name, label]) => ({ name, label, type: 'color', value: colors[name] })),
+      actions: [{ text: 'Übernehmen', value: 'ok', cls: 'primary' }, { text: 'Standardfarben', value: 'reset' }, { text: 'Abbrechen', value: 'cancel' }] });
+    if (action === 'cancel') return;
+    if (!saveColors(action === 'reset' ? DEFAULTS : values)) toast('Die Farben konnten nicht gespeichert werden.');
+    paint();
   }
 
   async function complete() {

@@ -37,7 +37,7 @@ export function sheet({ title, hint, fields = [], actions, check }) {
       el('h2', {}, title),
       hint && el('p', { class: 'hint' }, hint),
       ...fields.map(f => el('label', {}, f.label, inputs[f.name] = el('input', {
-        name: f.name, value: f.value ?? '', inputmode: f.numeric ? 'decimal' : null, autocomplete: 'off' }))),
+        name: f.name, type: f.type ?? 'text', value: f.value ?? '', inputmode: f.numeric ? 'decimal' : null, autocomplete: 'off' }))),
       error,
       el('div', { class: 'actions' }, ...actions.map((a, i) =>
         el('button', { type: i ? 'button' : 'submit', class: a.cls ?? '', onclick: i ? () => done(a.value) : null }, a.text))));
